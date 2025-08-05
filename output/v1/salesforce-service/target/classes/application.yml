@@ -1,0 +1,57 @@
+spring:
+  application:
+    name: salesforce-service
+  datasource:
+    url: jdbc:mysql://prod-db-url:3306/dbname
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    username: prod-username
+    password: prod-password
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+  camel:
+    context:
+      auto-startup: true
+      routes:
+        - routeBuilder
+  actuator:
+    endpoints:
+      web:
+        exposure:
+          include: '*'
+
+server:
+  port: 8080
+
+logging:
+  level:
+    org.springframework: INFO
+    com.salesforce.integration: DEBUG
+
+# External service configurations
+external:
+  tibco:
+    url: http://tibco-service-url
+    username: tibco-username
+    password: tibco-password
+
+# Profiles
+---
+spring:
+  profiles: dev
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: 
+
+---
+# Production profile
+spring:
+  profiles: prod
+  datasource:
+    url: jdbc:mysql://prod-db-url:3306/dbname
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    username: prod-username
+    password: prod-password

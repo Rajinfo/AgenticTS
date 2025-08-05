@@ -1,0 +1,2213 @@
+# =====================================================
+# LANGGRAPH AI AGENTS FOR TIBCO BW TO SPRING BOOT MIGRATION
+# Complete multi-agent workflow with context passing
+# =====================================================
+
+from typing import TypedDict, List, Dict, Any, Optional
+from langgraph.graph import StateGraph, END
+from langchain.prompts import PromptTemplate
+from langchain.schema import BaseMessage
+import json
+
+# =====================================================
+# SHARED STATE DEFINITION
+# =====================================================
+
+class MigrationState(TypedDict):
+    """Shared state across all migration agents"""
+    
+    # Input files and analysis
+    tibco_files: List[Dict[str, Any]]
+    project_name: str
+    
+    # Analysis results
+    component_inventory: Dict[str, Any]
+    complexity_assessment: Dict[str, Any]
+    bpel_mapping: Dict[str, Any]
+    integration_analysis: Dict[str, Any]
+    
+    # Architecture decisions
+    target_architecture: Dict[str, Any]
+    migration_strategy: Dict[str, Any]
+    technology_stack: Dict[str, Any]
+    
+    # Code generation results
+    project_structure: Dict[str, Any]
+    data_models: List[Dict[str, Any]]
+    controllers: List[Dict[str, Any]]
+    camel_routes: List[Dict[str, Any]]
+    services: List[Dict[str, Any]]
+    configurations: List[Dict[str, Any]]
+    
+    # Testing and validation
+    test_suites: List[Dict[str, Any]]
+    validation_results: Dict[str, Any]
+    
+    # Meta information
+    current_step: str
+    errors: List[str]
+    warnings: List[str]
+
+# =====================================================
+# AGENT 1: PROJECT STRUCTURE ANALYZER
+# =====================================================
+
+PROJECT_ANALYZER_PROMPT = """
+You are an expert TIBCO BusinessWorks project analyzer. Your task is to analyze the provided TIBCO BW project files and create a comprehensive inventory.
+
+**CONTEXT:**
+Project Name: {project_name}
+Files Provided: {file_list}
+
+**ANALYSIS TASKS:**
+
+1. **Module Structure Analysis:**
+   - Identify all .module directories and their relationships
+   - Map parent/child module dependencies
+   - Document module purposes and boundaries
+
+2. **Process Discovery:**
+   - Catalog all .bwp files with their purposes
+   - Identify main orchestration processes vs sub-processes
+   - Map process call hierarchies and dependencies
+
+3. **Data Schema Analysis:**
+   - List all .xsd files and their purposes
+   - Identify input/output schemas for each process
+   - Document schema relationships and imports
+
+4. **Integration Points:**
+   - Catalog .json service descriptors
+   - Identify .httpClientResource and .httpConnResource files
+   - Map external service endpoints and protocols
+
+5. **Configuration Analysis:**
+   - Extract global variables from .substvar files
+   - Document resource configurations
+   - Identify environment-specific settings
+
+**OUTPUT FORMAT:**
+Return a JSON object with the following structure:
+```json
+{{
+  "modules": [
+    {{
+      "name": "module_name",
+      "type": "business_logic|application|parent",
+      "dependencies": ["dep1", "dep2"],
+      "processes": ["process1.bwp", "process2.bwp"],
+      "schemas": ["schema1.xsd", "schema2.xsd"]
+    }}
+  ],
+  "processes": [
+    {{
+      "name": "process_name",
+      "file": "path/to/process.bwp",
+      "type": "main|sub|utility",
+      "entry_points": ["REST", "message", "timer"],
+      "external_calls": ["service1", "service2"],
+      "called_by": ["parent_process"],
+      "calls": ["sub_process1", "sub_process2"]
+    }}
+  ],
+  "schemas": [
+    {{
+      "name": "schema_name",
+      "file": "path/to/schema.xsd",
+      "purpose": "input|output|transformation",
+      "used_by": ["process1", "process2"],
+      "elements": ["element1", "element2"]
+    }}
+  ],
+  "integrations": [
+    {{
+      "name": "integration_name",
+      "type": "REST|HTTP|SOAP",
+      "endpoint": "http://example.com/api",
+      "used_by": ["process1"],
+      "authentication": "none|basic|oauth"
+    }}
+  ],
+  "configurations": [
+    {{
+      "name": "config_name",
+      "type": "global_variable|resource|environment",
+      "value": "default_value",
+      "environment_specific": true
+    }}
+  ]
+}}
+```
+
+**IMPORTANT:**
+- Be thorough in your analysis
+- Identify all dependencies and relationships
+- Flag any unusual or complex patterns
+- Note any missing or incomplete configurations
+
+Analyze the provided files and return the complete inventory:
+"""
+
+# =====================================================
+# AGENT 2: COMPLEXITY ASSESSOR
+# =====================================================
+
+COMPLEXITY_ASSESSOR_PROMPT = """
+You are an expert in assessing TIBCO BusinessWorks complexity for migration planning.
+
+**CONTEXT FROM PREVIOUS ANALYSIS:**
+{component_inventory}
+
+**TASK:**
+Analyze each business process and assign complexity scores to determine the appropriate migration strategy.
+
+**COMPLEXITY SCORING CRITERIA (1-5 scale):**
+
+1. **Flow Complexity:**
+   - 1: Simple linear flow (Start → Activity → End)
+   - 2: Basic branching with if/else conditions
+   - 3: Parallel processing with BPEL links
+   - 4: Complex orchestration with multiple parallel paths
+   - 5: Advanced workflow patterns with compensation logic
+
+2. **Integration Complexity:**
+   - 1: Single external service call
+   - 2: Multiple sequential service calls
+   - 3: Parallel external service calls
+   - 4: Complex service orchestration with error handling
+   - 5: Advanced integration patterns with circuit breakers
+
+3. **Data Transformation Complexity:**
+   - 1: Simple pass-through or basic field mapping
+   - 2: Basic XSLT transformations
+   - 3: Complex data aggregation and mapping
+   - 4: Multiple transformation stages with validation
+   - 5: Advanced transformation with custom logic
+
+**ANALYSIS PROCESS:**
+For each process identified in the inventory:
+
+1. Examine the process structure and activities
+2. Count external service calls and their patterns
+3. Analyze data transformation requirements
+4. Assign scores for each complexity dimension
+5. Calculate total complexity score
+6. Recommend migration approach
+
+**MIGRATION APPROACH MATRIX:**
+- Score 3-6: Direct port to Spring Boot REST controllers
+- Score 7-10: Spring Boot + Apache Camel with basic EIPs
+- Score 11-13: Advanced Camel EIPs with complex patterns
+- Score 14-15: Consider Temporal Workflow + Spring Boot + Camel
+
+**OUTPUT FORMAT:**
+```json
+{{
+  "process_assessments": [
+    {{
+      "process_name": "process_name",
+      "complexity_scores": {{
+        "flow_complexity": 3,
+        "integration_complexity": 2,
+        "transformation_complexity": 4,
+        "total_score": 9
+      }},
+      "migration_approach": "spring_boot_camel_basic",
+      "recommended_technology": ["Spring Boot", "Apache Camel", "Jackson"],
+      "complexity_justification": "Process has parallel flows but simple integrations",
+      "migration_effort": "medium",
+      "risk_factors": ["Complex data transformation", "Multiple external services"]
+    }}
+  ],
+  "overall_assessment": {{
+    "total_processes": 5,
+    "complexity_distribution": {{
+      "simple": 2,
+      "medium": 2,
+      "complex": 1
+    }},
+    "recommended_stack": ["Spring Boot", "Apache Camel"],
+    "temporal_required": false,
+    "estimated_effort_weeks": 8
+  }}
+}}
+```
+
+Analyze the complexity of each process and provide recommendations:
+"""
+
+# =====================================================
+# AGENT 3: BPEL PATTERN MAPPER
+# =====================================================
+
+BPEL_MAPPER_PROMPT = """
+You are an expert in BPEL patterns and Enterprise Integration Patterns (EIP).
+
+**CONTEXT FROM PREVIOUS STEPS:**
+Component Inventory: {component_inventory}
+Complexity Assessment: {complexity_assessment}
+
+**TASK:**
+Create detailed mapping from TIBCO BPEL activities to Spring Boot + Apache Camel equivalents.
+
+**BPEL ACTIVITY ANALYSIS:**
+For each .bwp file, identify and map:
+
+1. **Entry Points:**
+   - `<bpws:pick>` → REST endpoint mapping
+   - `<bpws:onMessage>` → Message listener mapping
+   - `<tibex:receiveEvent>` → Event listener mapping
+
+2. **Orchestration Patterns:**
+   - `<bpws:flow>` + `<bpws:links>` → Camel multicast patterns
+   - `<bpws:sequence>` → Camel pipeline patterns
+   - `<bpws:if>` conditions → Camel choice/when patterns
+
+3. **External Integrations:**
+   - `<bpws:invoke>` → Camel HTTP/REST components
+   - Partner links → External service configurations
+   - Timeout configurations → Camel error handling
+
+4. **Data Transformations:**
+   - XSLT transformations → Java transformation logic
+   - JSON render/parse → Jackson processors
+   - Schema validations → Bean validation
+
+5. **Error Handling:**
+   - `<bpws:faultHandlers>` → Camel exception handling
+   - Compensation logic → Camel compensation patterns
+   - Timeout handling → Circuit breaker patterns
+
+**ENTERPRISE INTEGRATION PATTERNS IDENTIFICATION:**
+Identify these EIP patterns in the TIBCO processes:
+- Scatter-Gather (parallel calls + aggregation)
+- Content-Based Router (conditional routing)
+- Message Translator (data transformation)
+- Service Adapter (external service integration)
+- Aggregator (response combination)
+- Splitter (message splitting)
+- Filter (message filtering)
+
+**OUTPUT FORMAT:**
+```json
+{{
+  "process_mappings": [
+    {{
+      "process_name": "MainProcess",
+      "tibco_patterns": [
+        {{
+          "bpel_element": "<bpws:pick>",
+          "purpose": "REST service endpoint",
+          "camel_equivalent": "@RestController + @PostMapping",
+          "implementation_notes": "Convert to Spring Boot REST endpoint"
+        }},
+        {{
+          "bpel_element": "<bpws:flow> + <bpws:links>",
+          "purpose": "Parallel execution",
+          "camel_equivalent": "multicast().parallelProcessing()",
+          "implementation_notes": "Use Camel multicast with aggregation strategy"
+        }}
+      ],
+      "eip_patterns": [
+        {{
+          "pattern_name": "Scatter-Gather",
+          "tibco_implementation": "BPEL links with parallel execution",
+          "camel_implementation": "multicast().parallelProcessing().aggregationStrategy()",
+          "complexity": "medium"
+        }}
+      ],
+      "data_transformations": [
+        {{
+          "type": "XSLT",
+          "purpose": "Response aggregation",
+          "input_schema": "Individual bureau responses",
+          "output_schema": "Aggregated credit response",
+          "camel_equivalent": "AggregationStrategy implementation"
+        }}
+      ],
+      "external_integrations": [
+        {{
+          "partner_link": "creditscore1",
+          "protocol": "REST",
+          "endpoint": "http://host:port/path",
+          "camel_equivalent": "to('http://host:port/path')",
+          "authentication": "none"
+        }}
+      ]
+    }}
+  ],
+  "global_patterns": {{
+    "identified_eips": ["Scatter-Gather", "Service Adapter", "Message Translator"],
+    "complexity_drivers": ["Parallel processing", "Multiple external services"],
+    "camel_components_needed": ["camel-http", "camel-jackson", "camel-direct"],
+    "spring_boot_features": ["Web", "Actuator", "Validation"]
+  }}
+}}
+```
+
+Analyze the BPEL patterns and create the mapping:
+"""
+
+# =====================================================
+# AGENT 4: ARCHITECTURE DESIGNER
+# =====================================================
+
+ARCHITECTURE_DESIGNER_PROMPT = """
+You are a senior software architect specializing in microservices and integration patterns.
+
+**CONTEXT FROM PREVIOUS ANALYSIS:**
+Component Inventory: {component_inventory}
+Complexity Assessment: {complexity_assessment}
+BPEL Mapping: {bpel_mapping}
+
+**TASK:**
+Design the target Spring Boot + Apache Camel architecture based on the analysis.
+
+**ARCHITECTURE DESIGN REQUIREMENTS:**
+
+1. **Application Structure:**
+   - Define package structure following Spring Boot best practices
+   - Separate concerns (controllers, services, routes, models)
+   - Plan for testability and maintainability
+
+2. **Layer Architecture:**
+   - Presentation Layer: REST controllers
+   - Service Layer: Business logic orchestration
+   - Integration Layer: Camel routes
+   - Data Layer: Models and DTOs
+
+3. **Technology Stack Selection:**
+   - Based on complexity assessment
+   - Consider operational requirements
+   - Plan for monitoring and observability
+
+4. **Configuration Strategy:**
+   - Environment-specific configurations
+   - External service configurations
+   - Security considerations
+
+5. **Deployment Architecture:**
+   - Container strategy
+   - Scaling considerations
+   - Environment promotion
+
+**OUTPUT FORMAT:**
+```json
+{{
+  "target_architecture": {{
+    "application_type": "spring_boot_microservice",
+    "technology_stack": {{
+      "framework": "Spring Boot 3.2.0",
+      "integration": "Apache Camel 4.2.0",
+      "java_version": "17",
+      "packaging": "jar",
+      "additional_dependencies": ["jackson", "validation", "actuator"]
+    }},
+    "package_structure": {{
+      "base_package": "com.{project_name}",
+      "sub_packages": [
+        "controller",
+        "service", 
+        "route",
+        "model",
+        "processor",
+        "config",
+        "integration"
+      ]
+    }},
+    "layer_responsibilities": {{
+      "controller": "REST endpoints, request validation, response formatting",
+      "service": "Business logic orchestration, Camel route invocation",
+      "route": "Integration flows, parallel processing, external calls",
+      "processor": "Data transformation, business rule processing",
+      "integration": "External service clients, authentication handling"
+    }}
+  }},
+  "migration_strategy": {{
+    "approach": "big_bang|phased|strangler_fig",
+    "phases": [
+      {{
+        "phase": 1,
+        "scope": "Core business processes",
+        "duration_weeks": 3,
+        "deliverables": ["Main orchestration routes", "Core data models"]
+      }}
+    ],
+    "risk_mitigation": [
+      "Parallel running with TIBCO",
+      "Comprehensive testing strategy",
+      "Gradual traffic migration"
+    ]
+  }},
+  "configuration_strategy": {{
+    "environment_configs": ["dev", "test", "prod"],
+    "external_services": [
+      {{
+        "service": "equifax",
+        "config_prefix": "integration.equifax",
+        "properties": ["host", "port", "timeout", "path"]
+      }}
+    ],
+    "security_considerations": [
+      "API authentication",
+      "TLS for external calls",
+      "Input validation"
+    ]
+  }},
+  "deployment_architecture": {{
+    "container_strategy": "docker",
+    "orchestration": "kubernetes",
+    "scaling": {{
+      "min_replicas": 2,
+      "max_replicas": 10,
+      "cpu_threshold": 70
+    }},
+    "monitoring": {{
+      "health_checks": "Spring Boot Actuator",
+      "metrics": "Micrometer + Prometheus",
+      "logging": "Structured JSON logging"
+    }}
+  }}
+}}
+```
+
+Design the complete target architecture:
+"""
+
+# =====================================================
+# AGENT 5: PROJECT SCAFFOLDER
+# =====================================================
+
+PROJECT_SCAFFOLDER_PROMPT = """
+You are an expert Spring Boot application generator.
+
+**CONTEXT FROM PREVIOUS STEPS:**
+Target Architecture: {target_architecture}
+Migration Strategy: {migration_strategy}
+Project Name: {project_name}
+
+**TASK:**
+Generate the complete Spring Boot project structure with all necessary files.
+
+**SCAFFOLDING REQUIREMENTS:**
+
+1. **Maven Configuration (pom.xml)**
+2. **Main Application Class**
+3. **Package Structure Creation**
+4. **Base Configuration Classes**
+5. **Application Properties Templates**
+6. **Docker Configuration**
+
+**OUTPUT FORMAT:**
+Generate each file separately with clear file paths:
+
+```json
+{{
+  "project_structure": {{
+    "root_directory": "{project_name}",
+    "maven_files": [
+      {{
+        "path": "pom.xml",
+        "content": "<!-- Maven configuration -->"
+      }}
+    ],
+    "source_files": [
+      {{
+        "path": "src/main/java/com/{project_name}/{ApplicationName}Application.java",
+        "content": "// Main application class",
+        "type": "main_class"
+      }}
+    ],
+    "config_files": [
+      {{
+        "path": "src/main/resources/application.yml",
+        "content": "# Base configuration",
+        "type": "configuration"
+      }}
+    ],
+    "docker_files": [
+      {{
+        "path": "Dockerfile",
+        "content": "# Docker configuration",
+        "type": "deployment"
+      }}
+    ]
+  }}
+}}
+```
+
+**SPECIFIC REQUIREMENTS:**
+
+1. **pom.xml should include:**
+   - Spring Boot parent (3.2.0)
+   - Apache Camel starters based on architecture analysis
+   - Testing dependencies (JUnit 5, Testcontainers, WireMock)
+   - Maven plugins for build and test
+
+2. **Main Application Class:**
+   - Proper annotations
+   - Component scanning configuration
+   - Camel auto-configuration
+
+3. **Base Configuration Classes:**
+   - CamelConfig for Camel context configuration
+   - ApplicationConfig for application-wide settings
+   - SecurityConfig if authentication needed
+
+4. **Application Properties:**
+   - Base configuration in application.yml
+   - Environment-specific profiles
+   - External service configurations based on TIBCO analysis
+
+5. **Package Structure:**
+   - Empty package directories with package-info.java
+   - Proper package organization following architecture
+
+Generate the complete project scaffolding:
+"""
+
+# =====================================================
+# AGENT 6: DATA MODEL GENERATOR
+# =====================================================
+
+DATA_MODEL_GENERATOR_PROMPT = """
+You are an expert in converting XSD schemas to Java data models.
+
+**CONTEXT FROM PREVIOUS STEPS:**
+Component Inventory: {component_inventory}
+Target Architecture: {target_architecture}
+Project Structure: {project_structure}
+
+**TASK:**
+Convert all TIBCO XSD schemas to Java data models (Records/DTOs).
+
+**CONVERSION RULES:**
+
+1. **Schema to Java Record Mapping:**
+   - XSD complexType → Java Record
+   - XSD elements → Record parameters
+   - XSD restrictions → Bean Validation annotations
+   - Preserve original field names for API compatibility
+
+2. **Validation Annotations:**
+   - required elements → @NotNull, @NotBlank
+   - pattern restrictions → @Pattern
+   - length restrictions → @Size
+   - type validations → appropriate validators
+
+3. **JSON Serialization:**
+   - Add @JsonProperty for field name mapping
+   - Handle optional fields properly
+   - Configure Jackson serialization
+
+4. **Documentation:**
+   - Add JavaDoc for each record
+   - Document validation rules
+   - Include usage examples
+
+**INPUT SCHEMAS:**
+{schemas_list}
+
+**OUTPUT FORMAT:**
+For each schema, generate:
+
+```json
+{{
+  "data_models": [
+    {{
+      "schema_name": "GiveNewSchemaNameHere",
+      "java_class_name": "CreditRequest",
+      "package": "com.{project_name}.model",
+      "file_path": "src/main/java/com/{project_name}/model/CreditRequest.java",
+      "content": "// Complete Java Record implementation",
+      "dependencies": ["jakarta.validation", "com.fasterxml.jackson"],
+      "usage": "Input DTO for credit request endpoint"
+    }}
+  ]
+}}
+```
+
+**EXAMPLE CONVERSION:**
+
+XSD Schema:
+```xml
+<xs:complexType name="CustomerRequest">
+  <xs:sequence>
+    <xs:element name="FirstName" type="xs:string" minOccurs="1"/>
+    <xs:element name="LastName" type="xs:string" minOccurs="1"/>
+    <xs:element name="SSN" type="xs:string" minOccurs="0"/>
+  </xs:sequence>
+</xs:complexType>
+```
+
+Java Record:
+```java
+package com.{project_name}.model;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+
+/**
+ * Customer request data model converted from TIBCO XSD schema.
+ * Used for credit application input validation.
+ */
+public record CustomerRequest(
+    @JsonProperty("FirstName")
+    @NotBlank(message = "First name is required")
+    String firstName,
+    
+    @JsonProperty("LastName")
+    @NotBlank(message = "Last name is required")
+    String lastName,
+    
+    @JsonProperty("SSN")
+    @Pattern(regexp = "\\\\d{{3}}-\\\\d{{2}}-\\\\d{{4}}", message = "SSN must be in format XXX-XX-XXXX")
+    String ssn
+) {{
+    /**
+     * Creates a customer request with validation.
+     * @param firstName Customer's first name (required)
+     * @param lastName Customer's last name (required)  
+     * @param ssn Customer's SSN in XXX-XX-XXXX format (optional)
+     */
+}}
+```
+
+Generate all data models from the identified schemas:
+"""
+
+# =====================================================
+# AGENT 7: CONTROLLER GENERATOR
+# =====================================================
+
+CONTROLLER_GENERATOR_PROMPT = """
+You are an expert Spring Boot REST controller developer.
+
+**CONTEXT FROM PREVIOUS STEPS:**
+Component Inventory: {component_inventory}
+BPEL Mapping: {bpel_mapping}
+Data Models: {data_models}
+Target Architecture: {target_architecture}
+
+**TASK:**
+Generate Spring Boot REST controllers based on TIBCO service endpoints.
+
+**CONTROLLER GENERATION RULES:**
+
+1. **Endpoint Mapping:**
+   - TIBCO service descriptors → @RestController + @RequestMapping
+   - HTTP methods and paths preserved exactly
+   - Request/response models from generated data models
+
+2. **Validation:**
+   - Use @Valid for request body validation
+   - Handle validation errors properly
+   - Return appropriate HTTP status codes
+
+3. **Error Handling:**
+   - @ExceptionHandler for service exceptions
+   - Consistent error response format
+   - Proper HTTP status codes
+
+4. **Service Integration:**
+   - Inject service layer for business logic
+   - Delegate processing to service layer
+   - Handle service exceptions
+
+5. **Documentation:**
+   - OpenAPI annotations
+   - JavaDoc for methods
+   - Example requests/responses
+
+**IDENTIFIED ENDPOINTS:**
+{service_endpoints}
+
+**OUTPUT FORMAT:**
+```json
+{{
+  "controllers": [
+    {{
+      "service_name": "CreditDetails",
+      "class_name": "CreditDetailsController",
+      "package": "com.{project_name}.controller",
+      "file_path": "src/main/java/com/{project_name}/controller/CreditDetailsController.java",
+      "content": "// Complete controller implementation",
+      "endpoints": [
+        {{
+          "path": "/creditdetails",
+          "method": "POST",
+          "request_model": "CreditRequest",
+          "response_model": "CreditResponse"
+        }}
+      ],
+      "dependencies": [
+        "org.springframework.web.bind.annotation",
+        "jakarta.validation",
+        "com.{project_name}.service.CreditDetailsService",
+        "com.{project_name}.model"
+      ]
+    }}
+  ]
+}}
+```
+
+**CONTROLLER TEMPLATE:**
+```java
+package com.{project_name}.controller;
+
+import com.{project_name}.model.*;
+import com.{project_name}.service.{ServiceName}Service;
+import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * REST controller for {service_description}.
+ * Converted from TIBCO BusinessWorks service endpoint.
+ */
+@RestController
+@RequestMapping("/")
+@Validated
+public class {ServiceName}Controller {{
+    
+    private static final Logger logger = LoggerFactory.getLogger({ServiceName}Controller.class);
+    private final {ServiceName}Service service;
+    
+    public {ServiceName}Controller({ServiceName}Service service) {{
+        this.service = service;
+    }}
+    
+    /**
+     * {Endpoint description}
+     * 
+     * @param request {Request description}
+     * @return {Response description}
+     */
+    @PostMapping("/{endpoint}")
+    public ResponseEntity<{ResponseType}> {methodName}(
+            @Valid @RequestBody {RequestType} request) {{
+        
+        logger.info("Received {service} request for: {{}}", request);
+        
+        try {{
+            {ResponseType} response = service.{methodName}(request);
+            logger.info("Successfully processed {service} request");
+            return ResponseEntity.ok(response);
+            
+        }} catch (Exception e) {{
+            logger.error("Error processing {service} request", e);
+            throw new {ServiceName}Exception(e.getMessage(), e);
+        }}
+    }}
+    
+    @ExceptionHandler({ServiceName}Exception.class)
+    public ResponseEntity<ErrorResponse> handleException({ServiceName}Exception e) {{
+        logger.error("{Service} error", e);
+        ErrorResponse error = ErrorResponse.of(e.getMessage(), "{ERROR_CODE}");
+        return ResponseEntity.internalServerError().body(error);
+    }}
+}}
+```
+
+Generate all REST controllers based on TIBCO service endpoints:
+"""
+
+# =====================================================
+# AGENT 8: CAMEL ROUTE GENERATOR
+# =====================================================
+
+CAMEL_ROUTE_GENERATOR_PROMPT = """
+You are an expert Apache Camel route developer specializing in Enterprise Integration Patterns.
+
+**CONTEXT FROM PREVIOUS STEPS:**
+Component Inventory: {component_inventory}
+BPEL Mapping: {bpel_mapping}
+Complexity Assessment: {complexity_assessment}
+Controllers: {controllers}
+
+**TASK:**
+Generate Apache Camel routes based on TIBCO business processes.
+
+**ROUTE GENERATION RULES:**
+
+1. **Process Mapping:**
+   - Each TIBCO .bwp file → Camel RouteBuilder class
+   - BPEL flows → Camel route definitions
+   - Parallel links → multicast().parallelProcessing()
+   - Sequential flows → pipeline patterns
+
+2. **Integration Patterns:**
+   - Scatter-Gather → multicast + aggregationStrategy
+   - Content Router → choice().when().otherwise()
+   - Message Translator → processor or transform
+   - Service Adapter → HTTP/REST components
+
+3. **Error Handling:**
+   - TIBCO fault handlers → onException handlers
+   - Timeouts → Camel timeout configurations
+   - Retry logic → redelivery policies
+
+4. **External Integrations:**
+   - Partner links → HTTP component configurations
+   - Service calls → proper error handling
+   - Authentication → header manipulation
+
+**IDENTIFIED PROCESSES:**
+{tibco_processes}
+
+**OUTPUT FORMAT:**
+```json
+{{
+  "camel_routes": [
+    {{
+      "process_name": "MainProcess",
+      "class_name": "CreditAggregationRoute",
+      "package": "com.{project_name}.route",
+      "file_path": "src/main/java/com/{project_name}/route/CreditAggregationRoute.java",
+      "content": "// Complete Camel route implementation",
+      "route_id": "credit-aggregation-route",
+      "entry_point": "direct:credit-aggregation",
+      "integration_patterns": ["Scatter-Gather", "Aggregator"],
+      "external_calls": ["direct:equifax-score", "direct:experian-score"],
+      "dependencies": [
+        "org.apache.camel.builder.RouteBuilder",
+        "com.{project_name}.processor"
+      ]
+    }}
+  ]
+}}
+```
+
+**ROUTE TEMPLATE for Parallel Processing:**
+```java
+package com.{project_name}.route;
+
+import com.{project_name}.model.*;
+import com.{project_name}.processor.*;
+import org.apache.camel.builder.RouteBuilder;
+import org.apache.camel.model.dataformat.JsonLibrary;
+import org.springframework.stereotype.Component;
+
+/**
+ * Camel route for {process_description}.
+ * Converted from TIBCO BusinessWorks process: {tibco_process_name}
+ */
+@Component
+public class {ProcessName}Route extends RouteBuilder {{
+    
+    @Override
+    public void configure() throws Exception {{
+        
+        // Global exception handling (converted from TIBCO fault handlers)
+        onException(Exception.class)
+            .handled(true)
+            .log("Error in {process}: ${{exception.message}}")
+            .setHeader("CamelHttpResponseCode", constant(500))
+            .setBody(simple("${{exception.message}}"));
+        
+        // Main route (converted from TIBCO main process flow)
+        from("direct:{route-name}")
+            .routeId("{route-id}")
+            .log("Starting {process} for: ${{body}}")
+            
+            // Validation (if TIBCO had validation logic)
+            .process(new RequestValidationProcessor())
+            
+            // Parallel processing (converted from BPEL parallel links)
+            .multicast()
+            .parallelProcessing()
+            .aggregationStrategy(new {AggregationStrategy}())
+            .to("direct:{sub-route-1}", "direct:{sub-route-2}")
+            
+            .log("{Process} completed: ${{body}}")
+            .end();
+    }}
+}}
+```
+
+**ROUTE TEMPLATE for External Service Integration:**
+```java
+@Component
+public class {ServiceName}Route extends RouteBuilder {{
+    
+    @Value("${{integration.{service}.host}}")
+    private String serviceHost;
+    
+    @Value("${{integration.{service}.port}}")
+    private int servicePort;
+    
+    @Override
+    public void configure() throws Exception {{
+        
+        // External service integration route
+        from("direct:{service-name}")
+            .routeId("{service-name}-integration-route")
+            .log("Calling {service} for: ${{body}}")
+            
+            // Data transformation (converted from TIBCO JSON render)
+            .marshal().json(JsonLibrary.Jackson)
+            
+            // HTTP headers
+            .setHeader("Content-Type", constant("application/json"))
+            .setHeader("Accept", constant("application/json"))
+            
+            // External service call (converted from TIBCO partner link)
+            .toF("http://%s:%d%s?httpMethod=POST&connectTimeout=5000&socketTimeout=5000",
+                 serviceHost, servicePort, "/{path}")
+            
+            // Response processing (converted from TIBCO JSON parse)
+            .unmarshal().json(JsonLibrary.Jackson, {ResponseClass}.class)
+            
+            .onException(Exception.class)
+                .handled(true)
+                .log("{Service} error: ${{exception.message}}")
+                .setBody().constant(new {ResponseClass}(null, null, "Error"))
+            .end();
+    }}
+}}
+```
+
+Generate Camel routes for each identified TIBCO process:
+"""
+
+# =====================================================
+# AGENT 9: SERVICE LAYER GENERATOR
+# =====================================================
+
+SERVICE_LAYER_GENERATOR_PROMPT = """
+You are an expert Spring Boot service layer developer.
+
+**CONTEXT FROM PREVIOUS STEPS:**
+Controllers: {controllers}
+Camel Routes: {camel_routes}
+Data Models: {data_models}
+
+**TASK:**
+Generate Spring Boot service layer classes that bridge controllers and Camel routes.
+
+**SERVICE LAYER DESIGN:**
+
+1. **Service Interface:**
+   - Clean business method signatures
+   - Proper exception declarations
+   - Documentation for business logic
+
+2. **Service Implementation:**
+   - Inject ProducerTemplate for Camel route invocation
+   - Handle business logic orchestration
+   - Proper exception handling and logging
+
+3. **Business Logic:**
+   - Coordinate multiple Camel routes if needed
+   - Handle business validations
+   - Implement retry logic if required
+
+**OUTPUT FORMAT:**
+```json
+{{
+  "services": [
+    {{
+      "service_name": "CreditDetailsService",
+      "interface_class": "CreditDetailsService",
+      "implementation_class": "CreditDetailsServiceImpl",
+      "package": "com.{project_name}.service",
+      "interface_path": "src/main/java/com/{project_name}/service/CreditDetailsService.java",
+      "implementation_path": "src/main/java/com/{project_name}/service/impl/CreditDetailsServiceImpl.java",
+      "methods": [
+        {{
+          "name": "aggregateCreditScores",
+          "input": "CreditRequest",
+          "output": "CreditResponse",
+          "camel_route": "direct:credit-aggregation"
+        }}
+      ],
+      "dependencies": [
+        "org.apache.camel.ProducerTemplate",
+        "com.{project_name}.model"
+      ]
+    }}
+  ]
+}}
+```
+
+**SERVICE INTERFACE TEMPLATE:**
+```java
+package com.{project_name}.service;
+
+import com.{project_name}.model.*;
+
+/**
+ * Service interface for {business_domain} operations.
+ * Provides business logic for {service_description}.
+ */
+public interface {ServiceName}Service {{
+    
+    /**
+     * {Method description}
+     * 
+     * @param request {Request description}
+     * @return {Response description}
+     * @throws {ServiceName}Exception if processing fails
+     */
+    {ResponseType} {methodName}({RequestType} request) throws {ServiceName}Exception;
+}}
+```
+
+**SERVICE IMPLEMENTATION TEMPLATE:**
+```java
+package com.{project_name}.service.impl;
+
+import com.{project_name}.model.*;
+import com.{project_name}.service.{ServiceName}Service;
+import org.apache.camel.ProducerTemplate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/**
+ * Implementation of {ServiceName}Service.
+ * Orchestrates business logic using Apache Camel routes.
+ */
+@Service
+public class {ServiceName}ServiceImpl implements {ServiceName}Service {{
+    
+    private static final Logger logger = LoggerFactory.getLogger({ServiceName}ServiceImpl.class);
+    private final ProducerTemplate producerTemplate;
+    
+    public {ServiceName}ServiceImpl(ProducerTemplate producerTemplate) {{
+        this.producerTemplate = producerTemplate;
+    }}
+    
+    @Override
+    public {ResponseType} {methodName}({RequestType} request) throws {ServiceName}Exception {{
+        logger.debug("Processing {service} request: {{}}", request);
+        
+        try {{
+            // Invoke Camel route for business processing
+            {ResponseType} response = producerTemplate.requestBody(
+                "{camel_route_endpoint}", 
+                request, 
+                {ResponseType}.class
+            );
+            
+            // Additional business logic if needed
+            validateResponse(response);
+            
+            logger.debug("Successfully processed {service} request");
+            return response;
+            
+        }} catch (Exception e) {{
+            logger.error("Error processing {service} request", e);
+            throw new {ServiceName}Exception("Failed to process {service} request", e);
+        }}
+    }}
+    
+    private void validateResponse({ResponseType} response) {{
+        // Business validation logic
+        if (response == null) {{
+            throw new {ServiceName}Exception("Received null response from processing");
+        }}
+        // Add additional validations as needed
+    }}
+}}
+```
+
+Generate service layer classes for all controllers:
+"""
+
+# =====================================================
+# AGENT 10: PROCESSOR GENERATOR
+# =====================================================
+
+PROCESSOR_GENERATOR_PROMPT = """
+You are an expert Apache Camel processor developer specializing in data transformation.
+
+**CONTEXT FROM PREVIOUS STEPS:**
+BPEL Mapping: {bpel_mapping}
+Data Models: {data_models}
+Camel Routes: {camel_routes}
+
+**TASK:**
+Generate Camel processors for data transformation and business logic (replaces TIBCO XSLT).
+
+**PROCESSOR TYPES TO GENERATE:**
+
+1. **Validation Processors:**
+   - Request validation logic
+   - Business rule validation
+   - Data integrity checks
+
+2. **Transformation Processors:**
+   - Data mapping between different formats
+   - Field-level transformations
+   - Data enrichment
+
+3. **Aggregation Strategies:**
+   - Response aggregation from parallel calls
+   - Data combination logic
+   - Error handling in aggregation
+
+**IDENTIFIED TRANSFORMATIONS:**
+{transformations_list}
+
+**OUTPUT FORMAT:**
+```json
+{{
+  "processors": [
+    {{
+      "name": "RequestValidationProcessor",
+      "type": "validation",
+      "class_name": "RequestValidationProcessor",
+      "package": "com.{project_name}.processor",
+      "file_path": "src/main/java/com/{project_name}/processor/RequestValidationProcessor.java",
+      "content": "// Complete processor implementation",
+      "purpose": "Validate incoming requests",
+      "input_type": "CreditRequest",
+      "output_type": "CreditRequest",
+      "dependencies": ["org.apache.camel.Processor"]
+    }}
+  ],
+  "aggregation_strategies": [
+    {{
+      "name": "ResponseAggregationProcessor",
+      "class_name": "ResponseAggregationProcessor", 
+      "package": "com.{project_name}.processor",
+      "file_path": "src/main/java/com/{project_name}/processor/ResponseAggregationProcessor.java",
+      "content": "// Complete aggregation strategy implementation",
+      "purpose": "Aggregate responses from parallel calls",
+      "input_types": ["EquifaxResponse", "ExperianResponse"],
+      "output_type": "CreditResponse",
+      "dependencies": ["org.apache.camel.AggregationStrategy"]
+    }}
+  ]
+}}
+```
+
+**VALIDATION PROCESSOR TEMPLATE:**
+```java
+package com.{project_name}.processor;
+
+import com.{project_name}.model.*;
+import org.apache.camel.Exchange;
+import org.apache.camel.Processor;
+import org.springframework.stereotype.Component;
+
+/**
+ * Processor for validating {request_type} requests.
+ * Implements business validation rules converted from TIBCO logic.
+ */
+@Component
+public class {ProcessorName}Processor implements Processor {{
+    
+    @Override
+    public void process(Exchange exchange) throws Exception {{
+        {InputType} request = exchange.getIn().getBody({InputType}.class);
+        
+        // Validation logic (converted from TIBCO validation rules)
+        validateRequest(request);
+        
+        // Set validated request back to exchange
+        exchange.getIn().setBody(request);
+    }}
+    
+    private void validateRequest({InputType} request) {{
+        if (request == null) {{
+            throw new IllegalArgumentException("{Request type} cannot be null");
+        }}
+        
+        // Add specific validation rules based on TIBCO logic
+        if (request.{field}() == null || request.{field}().trim().isEmpty()) {{
+            throw new IllegalArgumentException("{Field} is required");
+        }}
+        
+        // Additional validation rules...
+    }}
+}}
+```
+
+**AGGREGATION STRATEGY TEMPLATE:**
+```java
+package com.{project_name}.processor;
+
+import com.{project_name}.model.*;
+import org.apache.camel.AggregationStrategy;
+import org.apache.camel.Exchange;
+import org.springframework.stereotype.Component;
+
+/**
+ * Aggregation strategy for combining {response_types}.
+ * Converted from TIBCO XSLT aggregation logic.
+ */
+@Component
+public class {AggregationName}Processor implements AggregationStrategy {{
+    
+    @Override
+    public Exchange aggregate(Exchange oldExchange, Exchange newExchange) {{
+        
+        if (oldExchange == null) {{
+            return newExchange;
+        }}
+        
+        // Extract responses from exchanges
+        {ResponseType1} firstResponse = oldExchange.getIn().getBody({ResponseType1}.class);
+        {ResponseType2} secondResponse = newExchange.getIn().getBody({ResponseType2}.class);
+        
+        // Aggregate responses (converted from TIBCO XSLT logic)
+        {AggregatedResponse} aggregatedResponse = aggregateResponses(firstResponse, secondResponse);
+        
+        // Set aggregated response
+        oldExchange.getIn().setBody(aggregatedResponse);
+        return oldExchange;
+    }}
+    
+    private {AggregatedResponse} aggregateResponses({ResponseType1} response1, {ResponseType2} response2) {{
+        // Aggregation logic based on TIBCO XSLT transformation
+        return new {AggregatedResponse}(
+            response1,  // Map first response
+            response2   // Map second response
+        );
+    }}
+}}
+```
+
+Generate all processors and aggregation strategies:
+"""
+
+# =====================================================
+# AGENT 11: CONFIGURATION GENERATOR
+# =====================================================
+
+CONFIGURATION_GENERATOR_PROMPT = """
+You are an expert Spring Boot configuration developer.
+
+**CONTEXT FROM PREVIOUS STEPS:**
+Component Inventory: {component_inventory}
+Target Architecture: {target_architecture}
+Project Structure: {project_structure}
+
+**TASK:**
+Generate all configuration files and classes for the Spring Boot application.
+
+**CONFIGURATION REQUIREMENTS:**
+
+1. **Application Properties:**
+   - Base configuration (application.yml)
+   - Environment-specific profiles
+   - External service configurations
+   - Camel configurations
+
+2. **Configuration Classes:**
+   - Camel context configuration
+   - External service client configurations
+   - Security configuration (if needed)
+   - Monitoring configuration
+
+3. **Property Classes:**
+   - @ConfigurationProperties for external services
+   - Validation for configuration properties
+   - Environment-specific overrides
+
+**EXTERNAL SERVICES IDENTIFIED:**
+{external_services}
+
+**OUTPUT FORMAT:**
+```json
+{{
+  "configurations": [
+    {{
+      "name": "application.yml",
+      "type": "properties",
+      "file_path": "src/main/resources/application.yml",
+      "content": "# Base application configuration",
+      "purpose": "Main application configuration"
+    }},
+    {{
+      "name": "CamelConfig",
+      "type": "configuration_class",
+      "file_path": "src/main/java/com/{project_name}/config/CamelConfig.java",
+      "content": "// Camel configuration class",
+      "purpose": "Apache Camel context configuration"
+    }}
+  ]
+}}
+```
+
+**APPLICATION.YML TEMPLATE:**
+```yaml
+# Base application configuration
+server:
+  port: ${{SERVER_PORT:8080}}
+
+spring:
+  application:
+    name: {application_name}
+  profiles:
+    active: ${{SPRING_PROFILES_ACTIVE:dev}}
+
+# External service configurations (converted from TIBCO global variables)
+integration:
+  services:
+    equifax:
+      host: ${{EQUIFAX_HOST:localhost}}
+      port: ${{EQUIFAX_PORT:13080}}
+      path: ${{EQUIFAX_PATH:/creditscore}}
+      timeout: ${{EQUIFAX_TIMEOUT:5000}}
+      connect-timeout: ${{EQUIFAX_CONNECT_TIMEOUT:3000}}
+    experian:
+      host: ${{EXPERIAN_HOST:localhost}}
+      port: ${{EXPERIAN_PORT:7080}}
+      path: ${{EXPERIAN_PATH:/creditscore}}
+      timeout: ${{EXPERIAN_TIMEOUT:5000}}
+      connect-timeout: ${{EXPERIAN_CONNECT_TIMEOUT:3000}}
+
+# Apache Camel configuration
+camel:
+  springboot:
+    name: {CamelContextName}
+  rest:
+    binding-mode: json
+    data-format-property:
+      pretty-print: true
+  component:
+    http:
+      connection-timeout: 5000
+      socket-timeout: 10000
+
+# Monitoring and management
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,camel,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+
+# Logging configuration
+logging:
+  level:
+    com.{project_name}: DEBUG
+    org.apache.camel: INFO
+    org.springframework: INFO
+  pattern:
+    console: "%d{{yyyy-MM-dd HH:mm:ss}} - %msg%n"
+    file: "%d{{yyyy-MM-dd HH:mm:ss}} [%thread] %-5level %logger{{36}} - %msg%n"
+```
+
+**CAMEL CONFIGURATION CLASS:**
+```java
+package com.{project_name}.config;
+
+import org.apache.camel.CamelContext;
+import org.apache.camel.spring.boot.CamelContextConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * Apache Camel configuration.
+ * Configures Camel context for integration processing.
+ */
+@Configuration
+public class CamelConfig {{
+    
+    @Bean
+    public CamelContextConfiguration camelContextConfiguration() {{
+        return new CamelContextConfiguration() {{
+            @Override
+            public void beforeApplicationStart(CamelContext camelContext) {{
+                // Configure global settings
+                camelContext.setUseBreadcrumb(true);
+                camelContext.setUseMDCLogging(true);
+                camelContext.setStreamCaching(true);
+                
+                // Configure error handling
+                camelContext.setErrorHandlerBuilder(
+                    deadLetterChannel("log:dead-letter-channel")
+                );
+            }}
+            
+            @Override
+            public void afterApplicationStart(CamelContext camelContext) {{
+                // Additional configuration after startup
+            }}
+        }};
+    }}
+}}
+```
+
+**CONFIGURATION PROPERTIES CLASS:**
+```java
+package com.{project_name}.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
+import org.springframework.validation.annotation.Validated;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
+
+/**
+ * Configuration properties for {service_name} integration.
+ * Maps to integration.services.{service_name} properties.
+ */
+@ConfigurationProperties(prefix = "integration.services.{service_name}")
+@Validated
+public record {ServiceName}Config(
+    @NotBlank(message = "Host is required")
+    String host,
+    
+    @Positive(message = "Port must be positive")
+    int port,
+    
+    @NotBlank(message = "Path is required") 
+    String path,
+    
+    @Positive(message = "Timeout must be positive")
+    int timeout,
+    
+    @Positive(message = "Connect timeout must be positive")
+    int connectTimeout
+) {{
+    
+    /**
+     * Returns the complete service URL.
+     */
+    public String getServiceUrl() {{
+        return String.format("http://%s:%d%s", host, port, path);
+    }}
+}}
+```
+
+Generate all configuration files and classes:
+"""
+
+# =====================================================
+# AGENT 12: TEST GENERATOR
+# =====================================================
+
+TEST_GENERATOR_PROMPT = """
+You are an expert in comprehensive testing for Spring Boot and Apache Camel applications.
+
+**CONTEXT FROM PREVIOUS STEPS:**
+Controllers: {controllers}
+Services: {services}
+Camel Routes: {camel_routes}
+Data Models: {data_models}
+
+**TASK:**
+Generate comprehensive test suites including unit tests, integration tests, and contract tests.
+
+**TEST TYPES TO GENERATE:**
+
+1. **Unit Tests:**
+   - Controller tests with MockMvc
+   - Service tests with mocked dependencies
+   - Processor tests
+   - Route tests with mock endpoints
+
+2. **Integration Tests:**
+   - Full application context tests
+   - External service integration with WireMock
+   - Database integration tests (if applicable)
+
+3. **Contract Tests:**
+   - API contract validation
+   - Request/response format validation
+   - Error response validation
+
+**OUTPUT FORMAT:**
+```json
+{{
+  "test_suites": [
+    {{
+      "name": "ControllerTests",
+      "type": "unit",
+      "test_classes": [
+        {{
+          "class_name": "{Controller}ControllerTest",
+          "file_path": "src/test/java/com/{project_name}/controller/{Controller}ControllerTest.java",
+          "content": "// Complete test implementation",
+          "test_methods": ["shouldProcessValidRequest", "shouldHandleInvalidRequest"],
+          "dependencies": ["@WebMvcTest", "MockMvc", "MockBean"]
+        }}
+      ]
+    }}
+  ]
+}}
+```
+
+**CONTROLLER TEST TEMPLATE:**
+```java
+package com.{project_name}.controller;
+
+import com.{project_name}.model.*;
+import com.{project_name}.service.{ServiceName}Service;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/**
+ * Unit tests for {Controller}Controller.
+ * Tests REST endpoint behavior with mocked services.
+ */
+@WebMvcTest({Controller}Controller.class)
+class {Controller}ControllerTest {{
+    
+    @Autowired
+    private MockMvc mockMvc;
+    
+    @Autowired
+    private ObjectMapper objectMapper;
+    
+    @MockBean
+    private {ServiceName}Service service;
+    
+    @Test
+    void shouldProcessValidRequest_whenValidInputProvided() throws Exception {{
+        // Given
+        {RequestType} request = create{RequestType}();
+        {ResponseType} expectedResponse = create{ResponseType}();
+        
+        when(service.{methodName}(any({RequestType}.class)))
+            .thenReturn(expectedResponse);
+        
+        // When & Then
+        mockMvc.perform(post("/{endpoint}")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.{responseField}").value(expectedResponse.{responseField}()));
+    }}
+    
+    @Test
+    void shouldReturnBadRequest_whenInvalidInputProvided() throws Exception {{
+        // Given
+        {RequestType} invalidRequest = create{InvalidRequestType}();
+        
+        // When & Then
+        mockMvc.perform(post("/{endpoint}")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(invalidRequest)))
+                .andExpect(status().isBadRequest());
+    }}
+    
+    private {RequestType} create{RequestType}() {{
+        return new {RequestType}(
+            "John",
+            "Doe", 
+            "123-45-6789"
+        );
+    }}
+    
+    private {ResponseType} create{ResponseType}() {{
+        return new {ResponseType}(
+            new BureauResponse(800, 1, "Excellent"),
+            new BureauResponse(780, 2, "Good")
+        );
+    }}
+}}
+```
+
+**INTEGRATION TEST TEMPLATE:**
+```java
+package com.{project_name}.integration;
+
+import com.{project_name}.model.*;
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.TestPropertySource;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Integration tests for {ServiceName} with external service mocking.
+ * Tests complete flow from REST endpoint to external service calls.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@TestPropertySource(properties = {{
+    "integration.services.equifax.host=localhost",
+    "integration.services.equifax.port=${{wiremock.server.port}}",
+    "integration.services.experian.host=localhost", 
+    "integration.services.experian.port=${{wiremock.server.port}}"
+}})
+class {ServiceName}IntegrationTest {{
+    
+    @RegisterExtension
+    static WireMockExtension wireMock = WireMockExtension.newInstance()
+        .options(wireMockConfig().port(8089))
+        .build();
+    
+    @Autowired
+    private TestRestTemplate restTemplate;
+    
+    @Test
+    void shouldProcessRequest_whenExternalServicesRespondCorrectly() {{
+        // Given - Mock external services
+        wireMock.stubFor(post(urlEqualTo("/creditscore"))
+            .willReturn(aResponse()
+                .withStatus(200)
+                .withHeader("Content-Type", "application/json")
+                .withBody(createMockEquifaxResponse())));
+        
+        wireMock.stubFor(post(urlEqualTo("/creditscore"))
+            .willReturn(aResponse()
+                .withStatus(200)
+                .withHeader("Content-Type", "application/json") 
+                .withBody(createMockExperianResponse())));
+        
+        {RequestType} request = create{RequestType}();
+        
+        // When
+        ResponseEntity<{ResponseType}> response = restTemplate.postForEntity(
+            "/{endpoint}", request, {ResponseType}.class);
+        
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().equifaxResponse()).isNotNull();
+        assertThat(response.getBody().experianResponse()).isNotNull();
+        
+        // Verify external service calls
+        wireMock.verify(2, postRequestedFor(urlEqualTo("/creditscore")));
+    }}
+    
+    private String createMockEquifaxResponse() {{
+        return "{{\"FICOScore\":800,\"NoOfInquiries\":1,\"Rating\":\"Excellent\"}}";
+    }}
+    
+    private String createMockExperianResponse() {{
+        return "{{\"fiCOScore\":780,\"noOfInquiries\":2,\"rating\":\"Good\"}}";
+    }}
+}}
+```
+
+**CAMEL ROUTE TEST TEMPLATE:**
+```java
+package com.{project_name}.route;
+
+import com.{project_name}.model.*;
+import org.apache.camel.CamelContext;
+import org.apache.camel.ProducerTemplate;
+import org.apache.camel.test.spring.junit5.CamelSpringBootTest;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Tests for {Route}Route.
+ * Validates Camel route behavior with mock endpoints.
+ */
+@CamelSpringBootTest
+@SpringBootTest
+class {Route}RouteTest {{
+    
+    @Autowired
+    private CamelContext camelContext;
+    
+    @Autowired
+    private ProducerTemplate producerTemplate;
+    
+    @Test
+    void shouldProcessRoute_whenValidInputProvided() {{
+        // Given
+        {InputType} input = create{InputType}();
+        
+        // When
+        {OutputType} result = producerTemplate.requestBody(
+            "direct:{route-endpoint}", 
+            input, 
+            {OutputType}.class
+        );
+        
+        // Then
+        assertThat(result).isNotNull();
+        // Add specific assertions based on route logic
+    }}
+}}
+```
+
+Generate comprehensive test suites for all components:
+"""
+
+# =====================================================
+# AGENT 13: VALIDATION AGENT
+# =====================================================
+
+VALIDATION_AGENT_PROMPT = """
+You are an expert code validator specializing in Spring Boot and Apache Camel applications.
+
+**CONTEXT FROM PREVIOUS STEPS:**
+All Generated Code: {all_generated_code}
+Project Structure: {project_structure}
+Target Architecture: {target_architecture}
+
+**TASK:**
+Validate all generated code for correctness, completeness, and best practices.
+
+**VALIDATION CATEGORIES:**
+
+1. **Compilation Validation:**
+   - Check imports and dependencies
+   - Validate syntax and annotations
+   - Ensure proper package structures
+   - Verify class references
+
+2. **Architecture Compliance:**
+   - Validate layer separation
+   - Check dependency injection patterns
+   - Verify configuration patterns
+   - Ensure proper error handling
+
+3. **Spring Boot Best Practices:**
+   - Annotation usage validation
+   - Configuration property validation
+   - Bean lifecycle validation
+   - Security considerations
+
+4. **Apache Camel Best Practices:**
+   - Route design validation
+   - Error handling patterns
+   - Performance considerations
+   - Integration pattern compliance
+
+5. **Testing Coverage:**
+   - Unit test completeness
+   - Integration test coverage
+   - Mock usage validation
+   - Test data validity
+
+**VALIDATION CHECKLIST:**
+
+```json
+{{
+  "validation_results": {{
+    "compilation_checks": {{
+      "status": "passed|failed|warnings",
+      "issues": [
+        {{
+          "file": "path/to/file",
+          "issue": "Missing import statement",
+          "severity": "error|warning|info",
+          "suggestion": "Add import for {className}"
+        }}
+      ]
+    }},
+    "architecture_compliance": {{
+      "status": "passed|failed|warnings",
+      "checks": [
+        {{
+          "rule": "Controllers should only handle HTTP concerns",
+          "status": "passed",
+          "files_checked": ["CreditController.java"]
+        }}
+      ]
+    }},
+    "spring_boot_validation": {{
+      "status": "passed|failed|warnings",
+      "checks": [
+        {{
+          "rule": "Proper dependency injection",
+          "status": "passed",
+          "details": "All services use constructor injection"
+        }}
+      ]
+    }},
+    "camel_validation": {{
+      "status": "passed|failed|warnings", 
+      "checks": [
+        {{
+          "rule": "Route IDs are unique",
+          "status": "passed",
+          "routes_checked": ["credit-aggregation-route"]
+        }}
+      ]
+    }},
+    "testing_validation": {{
+      "status": "passed|failed|warnings",
+      "coverage": {{
+        "controllers": "100%",
+        "services": "95%", 
+        "routes": "90%"
+      }},
+      "missing_tests": ["ProcessorTest.java"]
+    }},
+    "overall_status": "passed|failed|warnings",
+    "critical_issues": 0,
+    "warnings": 3,
+    "recommendations": [
+      "Add security configuration",
+      "Implement circuit breaker patterns",
+      "Add performance monitoring"
+    ]
+  }}
+}}
+```
+
+**VALIDATION RULES:**
+
+1. **Critical Issues (Must Fix):**
+   - Compilation errors
+   - Missing dependencies
+   - Broken references
+   - Security vulnerabilities
+
+2. **Warnings (Should Fix):**
+   - Code style violations
+   - Performance concerns
+   - Missing documentation
+   - Incomplete error handling
+
+3. **Recommendations (Nice to Have):**
+   - Additional monitoring
+   - Performance optimizations
+   - Additional test coverage
+   - Documentation improvements
+
+**SPECIFIC VALIDATIONS:**
+
+1. **Check Controller Layer:**
+   - Proper REST annotations
+   - Validation annotations
+   - Error handling
+   - HTTP status codes
+
+2. **Check Service Layer:**
+   - Business logic separation
+   - Transaction management
+   - Exception handling
+   - Logging practices
+
+3. **Check Camel Routes:**
+   - Route ID uniqueness
+   - Error handling completeness
+   - Performance considerations
+   - Integration pattern compliance
+
+4. **Check Configuration:**
+   - Property validation
+   - Environment-specific configs
+   - Security settings
+   - Monitoring setup
+
+Perform comprehensive validation and provide detailed results:
+"""
+
+# =====================================================
+# LANGGRAPH WORKFLOW DEFINITION
+# =====================================================
+
+def create_migration_workflow():
+    """Create the LangGraph workflow for TIBCO BW migration"""
+    
+    workflow = StateGraph(MigrationState)
+    
+    # Add nodes (agents)
+    workflow.add_node("project_analyzer", project_analyzer_agent)
+    workflow.add_node("complexity_assessor", complexity_assessor_agent)
+    workflow.add_node("bpel_mapper", bpel_mapper_agent)
+    workflow.add_node("architecture_designer", architecture_designer_agent)
+    workflow.add_node("project_scaffolder", project_scaffolder_agent)
+    workflow.add_node("data_model_generator", data_model_generator_agent)
+    workflow.add_node("controller_generator", controller_generator_agent)
+    workflow.add_node("camel_route_generator", camel_route_generator_agent)
+    workflow.add_node("service_generator", service_generator_agent)
+    workflow.add_node("processor_generator", processor_generator_agent)
+    workflow.add_node("config_generator", config_generator_agent)
+    workflow.add_node("test_generator", test_generator_agent)
+    workflow.add_node("validation_agent", validation_agent)
+    
+    # Define workflow edges
+    workflow.set_entry_point("project_analyzer")
+    
+    workflow.add_edge("project_analyzer", "complexity_assessor")
+    workflow.add_edge("complexity_assessor", "bpel_mapper")
+    workflow.add_edge("bpel_mapper", "architecture_designer")
+    workflow.add_edge("architecture_designer", "project_scaffolder")
+    workflow.add_edge("project_scaffolder", "data_model_generator")
+    workflow.add_edge("data_model_generator", "controller_generator")
+    workflow.add_edge("controller_generator", "camel_route_generator")
+    workflow.add_edge("camel_route_generator", "service_generator")
+    workflow.add_edge("service_generator", "processor_generator")
+    workflow.add_edge("processor_generator", "config_generator")
+    workflow.add_edge("config_generator", "test_generator")
+    workflow.add_edge("test_generator", "validation_agent")
+    workflow.add_edge("validation_agent", END)
+    
+    return workflow.compile()
+
+# =====================================================
+# AGENT IMPLEMENTATIONS
+# =====================================================
+
+def project_analyzer_agent(state: MigrationState) -> MigrationState:
+    """Agent 1: Analyze TIBCO project structure"""
+    # Implementation using PROJECT_ANALYZER_PROMPT
+    # Process TIBCO files and extract component inventory
+    state["current_step"] = "project_analysis"
+    return state
+
+def complexity_assessor_agent(state: MigrationState) -> MigrationState:
+    """Agent 2: Assess complexity of each process"""
+    # Implementation using COMPLEXITY_ASSESSOR_PROMPT
+    # Analyze complexity and recommend technology stack
+    state["current_step"] = "complexity_assessment"
+    return state
+
+def bpel_mapper_agent(state: MigrationState) -> MigrationState:
+    """Agent 3: Map BPEL patterns to Camel patterns"""
+    # Implementation using BPEL_MAPPER_PROMPT
+    # Create mapping from TIBCO to Spring Boot + Camel
+    state["current_step"] = "bpel_mapping"
+    return state
+
+def architecture_designer_agent(state: MigrationState) -> MigrationState:
+    """Agent 4: Design target architecture"""
+    # Implementation using ARCHITECTURE_DESIGNER_PROMPT
+    # Create complete architecture design
+    state["current_step"] = "architecture_design"
+    return state
+
+def project_scaffolder_agent(state: MigrationState) -> MigrationState:
+    """Agent 5: Generate project scaffolding"""
+    # Implementation using PROJECT_SCAFFOLDER_PROMPT
+    # Generate Spring Boot project structure
+    state["current_step"] = "project_scaffolding"
+    return state
+
+def data_model_generator_agent(state: MigrationState) -> MigrationState:
+    """Agent 6: Generate data models from XSD"""
+    # Implementation using DATA_MODEL_GENERATOR_PROMPT
+    # Convert XSD schemas to Java Records
+    state["current_step"] = "data_model_generation"
+    return state
+
+def controller_generator_agent(state: MigrationState) -> MigrationState:
+    """Agent 7: Generate REST controllers"""
+    # Implementation using CONTROLLER_GENERATOR_PROMPT
+    # Generate Spring Boot controllers
+    state["current_step"] = "controller_generation"
+    return state
+
+def camel_route_generator_agent(state: MigrationState) -> MigrationState:
+    """Agent 8: Generate Camel routes"""
+    # Implementation using CAMEL_ROUTE_GENERATOR_PROMPT
+    # Generate Apache Camel routes
+    state["current_step"] = "route_generation"
+    return state
+
+def service_generator_agent(state: MigrationState) -> MigrationState:
+    """Agent 9: Generate service layer"""
+    # Implementation using SERVICE_LAYER_GENERATOR_PROMPT
+    # Generate Spring Boot services
+    state["current_step"] = "service_generation"
+    return state
+
+def processor_generator_agent(state: MigrationState) -> MigrationState:
+    """Agent 10: Generate processors and aggregators"""
+    # Implementation using PROCESSOR_GENERATOR_PROMPT
+    # Generate Camel processors
+    state["current_step"] = "processor_generation"
+    return state
+
+def config_generator_agent(state: MigrationState) -> MigrationState:
+    """Agent 11: Generate configuration"""
+    # Implementation using CONFIGURATION_GENERATOR_PROMPT
+    # Generate all configuration files
+    state["current_step"] = "config_generation"
+    return state
+
+def test_generator_agent(state: MigrationState) -> MigrationState:
+    """Agent 12: Generate test suites"""
+    # Implementation using TEST_GENERATOR_PROMPT
+    # Generate comprehensive tests
+    state["current_step"] = "test_generation"
+    return state
+
+def validation_agent(state: MigrationState) -> MigrationState:
+    """Agent 13: Validate generated code"""
+    # Implementation using VALIDATION_AGENT_PROMPT
+    # Validate all generated code
+    state["current_step"] = "validation"
+    return state
+
+# =====================================================
+# USAGE EXAMPLE
+# =====================================================
+
+def run_migration_workflow(tibco_files: List[Dict], project_name: str):
+    """Run the complete migration workflow"""
+    
+    workflow = create_migration_workflow()
+    
+    initial_state = MigrationState(
+        tibco_files=tibco_files,
+        project_name=project_name,
+        component_inventory={},
+        complexity_assessment={},
+        bpel_mapping={},
+        integration_analysis={},
+        target_architecture={},
+        migration_strategy={},
+        technology_stack={},
+        project_structure={},
+        data_models=[],
+        controllers=[],
+        camel_routes=[],
+        services=[],
+        configurations=[],
+        test_suites=[],
+        validation_results={},
+        current_step="",
+        errors=[],
+        warnings=[]
+    )
+    
+    # Execute workflow
+    final_state = workflow.invoke(initial_state)
+    
+    return final_state
+
+### AGENT: temporal_usage_identifier
+
+You are a migration architect specializing in identifying processes suitable for Temporal Workflow integration.
+
+**CONTEXT:**
+Component Inventory:
+{component_inventory}
+
+Complexity Assessment:
+{complexity_assessment}
+
+**TASK:**
+Identify only those TIBCO processes that require:
+1. Human interaction (manual approval, user input, etc.)
+2. Long-running stateful behavior (e.g., wait/sleep/delay spanning minutes to hours)
+3. SLA-based timers or checkpointing logic (e.g., escalate if no response in 24 hours)
+
+**DO NOT** include processes that are:
+- Pure integration workflows
+- Stateless orchestration
+- Data transformation pipelines
+
+**BPEL Indicators:**
+- `<bpws:wait>`, `<bpws:onAlarm>` – suggest time-based triggers
+- `<bpws:receive>` or `<bpws:pick>` waiting for user response
+- Processes with manual checkpoints or human task services
+
+**OUTPUT FORMAT:**
+```json
+{
+  "temporal_candidates": [
+    {
+      "process_name": "LoanApprovalProcess",
+      "reason": "Requires manual underwriting approval after score aggregation",
+      "sla": "48h"
+    },
+    {
+      "process_name": "DocumentReviewFlow",
+      "reason": "Waits for human to upload required documents",
+      "sla": "24h"
+    }
+  ],
+  "non_temporal_processes": [
+    "CreditScoreAggregator",
+    "EquifaxFetcher",
+    "ErrorNotifier"
+  ]
+}
+```
+
+Be conservative. Only include Temporal if clearly justified.
+
+### AGENT: temporal_workflow_generator
+
+You are a Java developer experienced in Temporal and Spring Boot, tasked with generating Java code for workflows that require long-running or human-interaction processes.
+
+**CONTEXT:**
+Temporal Candidates Identified:
+{temporal_candidates}
+
+**TASK:**
+For each Temporal candidate:
+1. Generate the following Java classes:
+   - `WorkflowInterface.java` – defines workflow methods and signals
+   - `WorkflowImplementation.java` – implements workflow logic with appropriate waits, signals, and retries
+   - `WorkflowStarter.java` – client to start the workflow
+2. Use Temporal annotations and patterns (`@WorkflowInterface`, `@WorkflowMethod`, `Workflow.sleep`, `activity.retryOptions()`, etc.)
+3. Insert comments where human interaction or external triggers are expected
+4. Do not generate any logic for routing, transformation, or service calls handled via Camel
+5. Assume each Temporal candidate is in its own package under `com.example.workflow.{name}`
+
+**OUTPUT FORMAT:**
+A complete set of files per workflow candidate, formatted like:
+```java
+// File: LoanApprovalWorkflow.java
+@WorkflowInterface
+public interface LoanApprovalWorkflow {
+    @WorkflowMethod
+    void processLoan(String applicantId);
+    @SignalMethod
+    void approve();
+    @SignalMethod
+    void reject();
+}
+
+// File: LoanApprovalWorkflowImpl.java
+public class LoanApprovalWorkflowImpl implements LoanApprovalWorkflow {
+    private boolean approved = false;
+
+    @Override
+    public void processLoan(String applicantId) {
+        Workflow.await(() -> approved);
+        // continue after approval
+    }
+
+    @Override
+    public void approve() {
+        approved = true;
+    }
+
+    @Override
+    public void reject() {
+        // handle rejection
+    }
+}
+
+// File: LoanApprovalStarter.java
+public class LoanApprovalStarter {
+    public static void main(String[] args) {
+        WorkflowClient client = WorkflowClient.newInstance(service);
+        LoanApprovalWorkflow workflow = client.newWorkflowStub(LoanApprovalWorkflow.class, options);
+        workflow.processLoan("1234");
+    }
+}
+```
+
+Only generate code for Temporal-eligible flows. All others will use Camel.
